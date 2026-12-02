@@ -33,7 +33,7 @@ async function ProfileContent() {
       {/* Phones: one column in the design's order. Computers: profile card
           and badges on the left, friends and favorites on the right. */}
       <div className="flex flex-col lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-6">
-        <div className="contents lg:sticky lg:top-[76px] lg:block">
+        <div className="contents lg:sticky lg:top-[128px] lg:block">
           <div className="order-1">
             <ProfileCard
               profile={page.profile}

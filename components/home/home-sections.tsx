@@ -455,48 +455,142 @@ export function FriendsPanel({ friends, count }: { friends: FriendCard[]; count:
   );
 }
 
-// The whole desktop home: recommended cards and Popular Now on the left,
-// friends on the right.
+// Blue bar with a centered title and "See All →" on the right (desktop home).
+function CenterBar({ title, href }: { title: string; href?: string }) {
+  return (
+    <div className="grid h-10 grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-[16px] bg-[#4d62db] px-3 text-base font-bold">
+      <span aria-hidden="true" />
+      <h2 className="truncate text-center">{title}</h2>
+      {href ? (
+        <Link href={href} className="justify-self-end whitespace-nowrap underline-offset-2 hover:underline">
+          See All →
+        </Link>
+      ) : (
+        <span aria-hidden="true" />
+      )}
+    </div>
+  );
+}
+
+// Name, then thumbs-up and rating, under a desktop game card picture.
+function CardInfo({ game }: { game: GameCard }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 pl-[15px] pr-2">
+      <p className="truncate text-base font-extrabold">{game.title}</p>
+      <Rating pct={game.ratingPct} />
+    </div>
+  );
+}
+
+const DESK_CARD =
+  "block overflow-hidden rounded-[16px] border border-white/10 bg-white/[0.07] shadow-[0_12px_24px_-10px_rgba(0,0,0,0.4)] transition hover:border-[#4d62db]";
+
+// The desktop home, from the Figma "Desktop Version - homepage" frame:
+// Game of the week and two recommended games on the left; friends and
+// People you may know on the right.
 export function DesktopHome({
   recommended,
-  popular,
   friends,
-  friendCount,
-  asideExtra,
+  suggestions,
 }: {
   recommended: GameCard[];
-  popular: GameCard[];
   friends: FriendCard[];
-  friendCount: number;
-  asideExtra?: React.ReactNode; // shown under Friends (People You May Know)
+  suggestions?: React.ReactNode; // the People you may know list
 }) {
+  const [week, ...rest] = recommended;
+  const art = (g: GameCard) => g.bannerUrl ?? g.thumbnailUrl;
+
   return (
-    <div className="hidden grid-cols-12 items-start gap-7 lg:grid">
-      <div className="col-span-8">
-        <DeskSectionHead title="Recommended for You" href="/protected/search" />
-        {recommended.length === 0 ? (
-          <EmptyGames />
+    <div className="hidden items-start gap-x-[57px] lg:grid lg:grid-cols-[minmax(0,862fr)_minmax(0,426fr)]">
+      <div className="min-w-0">
+        <CenterBar title="Game of the week" href="/protected/charts" />
+        {!week ? (
+          <div className="mt-2.5">
+            <EmptyGames />
+          </div>
         ) : (
-          <ul className="mb-6 grid grid-cols-2 gap-3">
-            {recommended.slice(0, 4).map((g) => (
+          <Link href={`/games/${week.id}`} className={cn(DESK_CARD, "mt-2.5 pb-6")}>
+            {art(week) ? (
+              <img src={art(week)!} alt="" className="h-[330px] w-full rounded-[10px] object-cover" />
+            ) : (
+              <Thumbnail game={week} className="h-[330px] w-full rounded-[10px]" />
+            )}
+            <div className="mt-[15px]">
+              <CardInfo game={week} />
+            </div>
+          </Link>
+        )}
+
+        <div className="mt-2.5">
+          <CenterBar title="Recommend" href="/protected/search" />
+        </div>
+        {rest.length > 0 && (
+          <ul className="mt-6 grid grid-cols-2 gap-x-[54px] gap-y-6">
+            {rest.slice(0, 2).map((g) => (
               <li key={g.id} className="min-w-0">
-                <GameTile game={g} />
+                <Link href={`/games/${g.id}`} className={cn(DESK_CARD, "h-[208px]")}>
+                  {art(g) ? (
+                    <img
+                      src={art(g)!}
+                      alt=""
+                      className="h-[110px] w-full rounded-[10px] border-b border-white/[0.49] object-cover"
+                    />
+                  ) : (
+                    <Thumbnail game={g} className="h-[110px] w-full rounded-[10px] border-b border-white/[0.49]" />
+                  )}
+                  <div className="mt-[26px]">
+                    <CardInfo game={g} />
+                  </div>
+                </Link>
               </li>
             ))}
           </ul>
         )}
-        <DeskSectionHead title="Popular Now" href="/protected/charts" linkLabel="Charts" />
-        <ol className="flex flex-col gap-2.5">
-          {popular.slice(0, 5).map((g, i) => (
-            <li key={g.id}>
-              <RankRow rank={i + 1} game={g} />
-            </li>
-          ))}
-        </ol>
       </div>
-      <aside className="sticky top-[76px] col-span-4">
-        <FriendsPanel friends={friends} count={friendCount} />
-        {asideExtra}
+
+      <aside className="sticky top-[128px] min-w-0">
+        <div className="mb-2.5 flex items-end justify-between gap-3 px-2">
+          <h2 className="text-base font-bold">Friends</h2>
+          <Link href="/protected/friends" className="text-base font-bold text-[#4d62db] hover:text-[#8c9bff]">
+            View more →
+          </Link>
+        </div>
+        <div className="flex h-[110px] items-start rounded-[16px] border border-white/10 bg-white/[0.07] px-2 pb-[7px] pt-[15px]">
+          {friends.length === 0 ? (
+            <p className="w-full pt-5 text-center text-[13px] font-semibold text-white/60">
+              No friends yet.{" "}
+              <Link href="/protected/friends" className="font-bold text-[#ffcc00] underline">
+                Find friends
+              </Link>
+            </p>
+          ) : (
+            <ul className="flex w-full justify-between gap-2">
+              {friends.slice(0, 5).map((f) => (
+                <li key={f.id} className="w-[52px] min-w-0">
+                  <Link
+                    href={`/protected/people/${f.username}`}
+                    className="flex flex-col items-center gap-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  >
+                    <span className="relative">
+                      <Avatar friend={f} size={52} />
+                      {f.online && <OnlineDot />}
+                    </span>
+                    <span className="w-full truncate text-center text-[13px] font-bold leading-[18px]">
+                      {f.displayName ?? f.username}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="mt-[17px]">
+          <CenterBar title="People you may know" href="/protected/friends" />
+        </div>
+        <div className="mt-[17px] min-h-[285px] rounded-[16px] border border-white/10 bg-white/[0.07]">
+          {suggestions}
+        </div>
       </aside>
     </div>
   );

@@ -94,7 +94,7 @@ export function SearchView({
       {/* Filters */}
       <aside
         aria-label="Filters"
-        className="flex flex-col gap-3 lg:sticky lg:top-[76px] lg:col-span-4 lg:gap-4 lg:rounded-[16px] lg:border lg:border-white/[0.12] lg:bg-white/[0.07] lg:p-4 lg:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.65)]"
+        className="flex flex-col gap-3 lg:sticky lg:top-[128px] lg:col-span-4 lg:gap-4 lg:rounded-[16px] lg:border lg:border-white/[0.12] lg:bg-white/[0.07] lg:p-4 lg:shadow-[0_8px_22px_-12px_rgba(0,0,0,0.65)]"
       >
         <Filter
           title="Genre"

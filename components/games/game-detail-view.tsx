@@ -156,7 +156,7 @@ export function GameDetailView({
           />
           <GameInfo game={game} />
         </div>
-        <div className="lg:sticky lg:top-[76px]">
+        <div className="lg:sticky lg:top-[128px]">
           <ReviewsSection
             gameId={game.id}
             reviews={reviews.reviews}
