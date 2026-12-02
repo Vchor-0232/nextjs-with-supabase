@@ -13,8 +13,9 @@ export const PANEL = "rounded-[16px] border border-white/10 bg-white/[0.07]";
 
 // The frame around every page. Phones follow the Figma phone frames: blue
 // header on top, tab bar at the bottom, black in between. Computers (lg,
-// 1024px and up) follow the Figma desktop prototype: the tabs, a search box
-// and the bell sit in the header, and pages use a 1152px-wide column.
+// 1024px and up) follow the Figma "Desktop Version - homepage" frame: a tall
+// blue header with a big logo and the tabs (plus search and the bell), and
+// pages use a 1440px-wide area.
 // Logged-in pages get the tabs; the public home page gets Log in / Sign up
 // instead. Pass `backHref` for pages with a back arrow (like a game page).
 export function AppChrome({
@@ -29,7 +30,7 @@ export function AppChrome({
   return (
     <div className="flex min-h-svh flex-col bg-black text-white">
       <AppHeader variant={variant} backHref={backHref} />
-      <main className="mx-auto w-full max-w-md flex-1 px-[14px] pb-28 pt-1 md:max-w-3xl md:px-6 lg:max-w-[1152px] lg:px-5 lg:pb-12 lg:pt-6">
+      <main className="mx-auto w-full max-w-md flex-1 px-[14px] pb-28 pt-1 md:max-w-3xl md:px-6 lg:max-w-[1440px] lg:px-9 lg:pb-12 lg:pt-14">
         {children}
       </main>
       {variant === "app" ? <BottomNav /> : <PublicBottomBar />}
@@ -80,8 +81,8 @@ function AppHeader({
 }) {
   return (
     <header className="sticky top-0 z-30 bg-[#4d62db] shadow-[0_6px_9px_rgba(0,0,0,0.25)] lg:shadow-[0_6px_20px_-8px_rgba(0,0,0,0.65)]">
-      <div className="mx-auto flex h-14 max-w-[1152px] items-center justify-between gap-4 pl-[15px] pr-[20px] lg:px-5">
-        <div className="flex min-w-0 items-center gap-2 lg:gap-[18px]">
+      <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 pl-[15px] pr-[20px] lg:h-28 lg:px-8 xl:px-[41px]">
+        <div className="flex min-w-0 items-center gap-2 lg:gap-7 xl:gap-12">
           {backHref && (
             <Link href={backHref} aria-label="Go back" className={headerButton}>
               <ArrowLeft className="h-5 w-5 text-black" strokeWidth={3} />
@@ -92,8 +93,8 @@ function AppHeader({
             className="flex items-center gap-1.5 lg:gap-2"
             aria-label="Gamesprout home"
           >
-            <GamesproutMark className="-mt-1 w-[30px]" />
-            <span className="text-base font-black tracking-[-0.5px] text-white [text-shadow:0_0_8px_#ffcc00] lg:text-lg">
+            <GamesproutMark className="-mt-1 w-[30px] lg:-mt-1.5 lg:w-[40px] xl:-mt-2 xl:w-[52px]" />
+            <span className="text-base font-black tracking-[-0.5px] text-white [text-shadow:0_0_8px_#ffcc00] lg:text-[30px] lg:leading-none xl:text-[40px]">
               Gamesprout
             </span>
           </Link>
@@ -135,7 +136,7 @@ function AppHeader({
                 name="q"
                 aria-label="Search games"
                 placeholder="Search games..."
-                className="w-[170px] bg-transparent text-[13px] text-white outline-none placeholder:text-white/65"
+                className="w-[120px] bg-transparent xl:w-[170px] text-[13px] text-white outline-none placeholder:text-white/65"
               />
             </Form>
             <NotificationsButton />
@@ -148,7 +149,7 @@ function AppHeader({
 
 export function PageTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h1 className="mb-2 text-[40px] font-black leading-[44px] text-white [text-shadow:0_0_10px_#ffcc00] lg:mb-[18px] lg:text-[28px] lg:leading-tight lg:tracking-[-0.02em] lg:[text-shadow:none]">
+    <h1 className="mb-2 text-[40px] font-black leading-[44px] text-white [text-shadow:0_0_10px_#ffcc00] lg:mb-2.5 lg:leading-[55px] lg:[text-shadow:none]">
       {children}
     </h1>
   );

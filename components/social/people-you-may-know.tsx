@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { SectionHeader } from "@/components/home/app-chrome";
-import { DeskSectionHead, DESK_PANEL } from "@/components/home/home-sections";
 import { FriendButton } from "@/components/social/friend-button";
 import { PersonAvatar } from "@/components/social/person-avatar";
 import { suggestionReason, type Suggestion } from "@/lib/social";
-import { cn } from "@/lib/utils";
 
 // "People You May Know": people to add, with why they're suggested and an
 // Add button, so nobody has to know a username to find friends.
@@ -43,26 +41,32 @@ export function PeopleYouMayKnow({ me, people }: { me: string; people: Suggestio
   );
 }
 
-// Desktop home sidebar: a short list under Friends.
-export function PeopleYouMayKnowPanel({ me, people }: { me: string; people: Suggestion[] }) {
-  if (people.length === 0) return null;
+// Desktop home: the list inside the "People you may know" box.
+export function PeopleYouMayKnowList({ me, people }: { me: string; people: Suggestion[] }) {
+  if (people.length === 0) {
+    return (
+      <p className="px-4 py-10 text-center text-[13px] font-semibold text-white/60">
+        No suggestions right now.{" "}
+        <Link href="/protected/friends" className="font-bold text-[#ffcc00] underline">
+          Search for people
+        </Link>
+      </p>
+    );
+  }
   return (
-    <section className="mt-6">
-      <DeskSectionHead title="People You May Know" href="/protected/friends" linkLabel="See more" />
-      <ul className={cn(DESK_PANEL, "divide-y divide-white/[0.08] px-3")}>
-        {people.slice(0, 4).map((p) => (
-          <li key={p.id} className="flex items-center gap-2.5 py-2.5">
-            <Link href={`/protected/people/${p.username}`} className="flex min-w-0 flex-1 items-center gap-2.5">
-              <PersonAvatar person={p} size="sm" className="border-2 border-white/20" />
-              <span className="min-w-0">
-                <span className="block truncate text-[13px] font-extrabold">{p.displayName || p.username}</span>
-                <span className="block truncate text-xs text-white/60">{suggestionReason(p)}</span>
-              </span>
-            </Link>
-            <FriendButton me={me} otherId={p.id} otherName={p.username} relation="none" size="sm" />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ul className="divide-y divide-white/[0.08] px-3">
+      {people.slice(0, 5).map((p) => (
+        <li key={p.id} className="flex items-center gap-2.5 py-2.5">
+          <Link href={`/protected/people/${p.username}`} className="flex min-w-0 flex-1 items-center gap-2.5">
+            <PersonAvatar person={p} size="sm" className="border-2 border-[#ffcc00] shadow-[0_0_8px_rgba(255,204,0,0.5)]" />
+            <span className="min-w-0">
+              <span className="block truncate text-[13px] font-extrabold">{p.displayName || p.username}</span>
+              <span className="block truncate text-xs text-white/60">{suggestionReason(p)}</span>
+            </span>
+          </Link>
+          <FriendButton me={me} otherId={p.id} otherName={p.username} relation="none" size="sm" />
+        </li>
+      ))}
+    </ul>
   );
 }

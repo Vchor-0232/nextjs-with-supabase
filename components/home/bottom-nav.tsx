@@ -106,17 +106,17 @@ function CurrentDesktopLinks() {
 function DesktopLinks({ pathname }: { pathname: string | null }) {
   const active = activeTab(pathname, true);
   return (
-    <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
+    <nav aria-label="Main" className="hidden items-center gap-5 lg:flex xl:gap-[30px]">
       {DESKTOP_TABS.map(({ href, label }) => (
         <Link
           key={href}
           href={href}
           aria-current={active === href ? "page" : undefined}
           className={cn(
-            "rounded-[10px] px-3 py-[7px] text-sm font-extrabold transition",
+            "flex h-10 items-center justify-center rounded-[15px] text-base font-black transition",
             active === href
-              ? "bg-black/[0.28] text-[#ffcc00]"
-              : "text-white/[0.86] hover:bg-white/[0.14] hover:text-white",
+              ? "min-w-[104px] bg-black/[0.49] px-4 text-[#ffcc00]"
+              : "text-white hover:text-[#ffcc00]",
           )}
         >
           {label}

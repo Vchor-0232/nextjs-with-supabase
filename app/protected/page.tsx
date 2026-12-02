@@ -8,7 +8,7 @@ import {
   HomeSkeleton,
   PopularSection,
 } from "@/components/home/home-sections";
-import { PeopleYouMayKnowPanel } from "@/components/social/people-you-may-know";
+import { PeopleYouMayKnowList } from "@/components/social/people-you-may-know";
 import { getHomeData } from "@/lib/home-data";
 import { getSuggestions } from "@/lib/social";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +21,7 @@ async function HomeContent() {
   }
 
   const me = data.claims.sub;
-  const [home, suggestions] = await Promise.all([getHomeData(me), getSuggestions(me, 4)]);
+  const [home, suggestions] = await Promise.all([getHomeData(me), getSuggestions(me, 5)]);
 
   return (
     <>
@@ -42,13 +42,11 @@ async function HomeContent() {
         <SectionDivider />
         <PopularSection games={home.popular.slice(0, 3)} />
       </div>
-      {/* Computers: the Figma desktop prototype. */}
+      {/* Computers: the Figma "Desktop Version - homepage" frame. */}
       <DesktopHome
         recommended={home.recommended}
-        popular={home.popular}
         friends={home.friends}
-        friendCount={home.friendCount}
-        asideExtra={<PeopleYouMayKnowPanel me={me} people={suggestions} />}
+        suggestions={<PeopleYouMayKnowList me={me} people={suggestions} />}
       />
     </>
   );
