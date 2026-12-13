@@ -15,14 +15,17 @@ import {
 } from "@/app/protected/developer/actions";
 import { cn } from "@/lib/utils";
 
-// The Developer page, from the Figma "Developer page" and "Developer page -
-// connect Roblox" frames.
+// The Add Game page, from the Figma "Developer page" and "Developer page -
+// connect Roblox" frames. Anyone can add a game; connecting Roblox is
+// optional and marks games the person owns as "Owner verified".
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const PANEL = "rounded-[16px] border border-white/10 bg-white/[0.07]";
 const FIELD = "rounded-[12px] border border-white/10 bg-black/40";
 const YELLOW_BUTTON =
   "w-full rounded-[16px] bg-[#ffcc00] px-4 py-[13px] text-base font-extrabold text-black transition hover:bg-[#ffd84d] disabled:cursor-not-allowed disabled:opacity-60";
+const SECONDARY_BUTTON =
+  "w-full rounded-[16px] border border-white/15 bg-white/10 px-4 py-3 text-center text-sm font-extrabold transition hover:bg-white/[0.16] disabled:cursor-not-allowed disabled:opacity-60";
 
 export function SectionHeading({ title, right }: { title: string; right?: React.ReactNode }) {
   return (
@@ -33,56 +36,36 @@ export function SectionHeading({ title, right }: { title: string; right?: React.
   );
 }
 
-// Shown until the person links their Roblox account.
-export function ConnectRoblox({ available, message }: { available: boolean; message: string | null }) {
+// Optional, below the form: people who made a game can connect Roblox so
+// it's marked "Owner verified" for the reviewers.
+export function ConnectRoblox({ available }: { available: boolean }) {
   return (
-    <div className="flex flex-col gap-4">
-      {message && (
-        <p role="alert" className="rounded-[16px] bg-red-950/70 px-3 py-2 text-[13px] font-semibold text-red-100">
-          {message}
-        </p>
-      )}
-      <div className={cn(PANEL, "flex flex-col items-center gap-2.5 px-5 py-[22px] text-center")}>
-        <span className="rounded-[28px] bg-[#4d62db] p-3.5">
-          <img src="/icons/connect-link.svg" alt="" width={28} height={28} className="h-7 w-7" />
-        </span>
-        <h2 className="text-xl font-extrabold">Connect your Roblox account</h2>
-        <p className="text-[13px] font-semibold text-white/60">
-          Only Roblox developers can submit games to Gamesprout. Connect your account so we can
-          confirm you own the game.
-        </p>
-      </div>
-      <div className="flex flex-col gap-2">
-        <SectionHeading title="What we access" right="Read-only" />
-        <ul className={cn(PANEL, "flex flex-col gap-2.5 p-3.5")}>
-          {[
-            "Your Roblox username",
-            "The games you own or manage",
-            "Nothing else — we can’t change anything on your account",
-          ].map((item) => (
-            <li key={item} className="flex items-start gap-2.5 text-[13px] font-semibold">
-              <img src="/icons/dev-check.svg" alt="" width={16} height={16} className="h-4 w-4 shrink-0" />
-              {item}
-            </li>
-          ))}
-        </ul>
-      </div>
-      {available ? (
-        // A normal link (not client navigation): it leaves for roblox.com.
-        <a href="/api/roblox/connect" className={cn(YELLOW_BUTTON, "text-center")}>
-          Connect Roblox account
-        </a>
-      ) : (
-        <>
-          <button type="button" disabled className={YELLOW_BUTTON}>
-            Connect Roblox account
-          </button>
-          <p className="text-center text-[13px] font-semibold text-white/60">
-            Roblox sign-in isn&apos;t switched on for Gamesprout yet. Check back soon!
+    <section className="flex flex-col gap-2">
+      <SectionHeading title="Made this game?" right="Optional" />
+      <div className={cn(PANEL, "flex flex-col gap-3 p-3.5")}>
+        <div className="flex items-start gap-3">
+          <span className="shrink-0 rounded-[14px] bg-[#4d62db] p-2.5">
+            <img src="/icons/connect-link.svg" alt="" width={20} height={20} className="h-5 w-5" />
+          </span>
+          <p className="text-[13px] font-semibold text-white/70">
+            Connect your Roblox account and games you own are marked{" "}
+            <span className="font-extrabold text-white">Owner verified</span> for our reviewers.
+            We only see your username and the games you own, and we can&apos;t change anything
+            on your account.
           </p>
-        </>
-      )}
-    </div>
+        </div>
+        {available ? (
+          // A normal link (not client navigation): it leaves for roblox.com.
+          <a href="/api/roblox/connect" className={SECONDARY_BUTTON}>
+            Connect Roblox account
+          </a>
+        ) : (
+          <p className="text-center text-[13px] font-semibold text-white/60">
+            Roblox sign-in isn&apos;t switched on for Gamesprout yet.
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -99,7 +82,7 @@ export function ConnectedBadge({ username }: { username: string }) {
   );
 }
 
-export function AddGameForm({ tags, username }: { tags: string[]; username: string }) {
+export function AddGameForm({ tags }: { tags: string[] }) {
   const router = useRouter();
   const [link, setLink] = useState("");
   const [preview, setPreview] = useState<GamePreview | null>(null);
@@ -143,7 +126,7 @@ export function AddGameForm({ tags, username }: { tags: string[]; username: stri
   };
 
   const canSubmit =
-    preview?.ownerVerified && !preview.existingGameId && description.trim() && email.trim() && agreed;
+    preview && !preview.existingGameId && description.trim() && email.trim() && agreed;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-2.5">
@@ -151,7 +134,7 @@ export function AddGameForm({ tags, username }: { tags: string[]; username: stri
         <p role="status" className="rounded-[16px] border border-[#4d62db]/85 bg-[#4d62db]/20 px-3.5 py-2 text-[13px] font-semibold">
           Submitted! We&apos;ll review it soon.{" "}
           <Link href={`/games/${done}`} className="font-bold text-[#ffcc00] underline">
-            Preview your game page
+            Preview the game page
           </Link>
         </p>
       )}
@@ -173,7 +156,7 @@ export function AddGameForm({ tags, username }: { tags: string[]; username: stri
                   verify();
                 }
               }}
-              placeholder="roblox.com/games/123456789/Your-Game"
+              placeholder="roblox.com/games/123456789/Game-Name"
               aria-label="Roblox game link"
               required
               className="min-w-0 flex-1 truncate bg-transparent text-[13px] font-semibold text-white outline-none placeholder:text-white/40"
@@ -189,26 +172,24 @@ export function AddGameForm({ tags, username }: { tags: string[]; username: stri
           </div>
           {preview && (
             <div className="flex items-center gap-2" aria-live="polite">
-              {preview.ownerVerified && !preview.existingGameId && (
+              {!preview.existingGameId && (
                 <img src="/icons/dev-check.svg" alt="" width={16} height={16} className="h-4 w-4 shrink-0" />
               )}
               <div className="min-w-0 text-[13px]">
                 <p className="truncate font-extrabold">
                   {preview.name}
-                  {preview.creator && ` · ${preview.creator}`}
+                  {preview.creator && ` · by ${preview.creator}`}
                 </p>
-                <p className={cn("font-semibold", preview.ownerVerified && !preview.existingGameId ? "text-white/60" : "text-red-300")}>
+                <p className={cn("font-semibold", preview.existingGameId ? "text-red-300" : "text-white/60")}>
                   {preview.existingGameId
                     ? "This game is already on Gamesprout"
-                    : preview.ownerVerified
-                      ? [
-                          "Owner verified",
-                          preview.ratingPct === null ? null : `${preview.ratingPct}% Rating`,
-                          `${compact.format(preview.playing)} playing`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : `Not owned by @${username} on Roblox`}
+                    : [
+                        preview.ownerVerified ? "Owner verified" : "Found on Roblox",
+                        preview.ratingPct === null ? null : `${preview.ratingPct}% Rating`,
+                        `${compact.format(preview.playing)} playing`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                 </p>
               </div>
             </div>
@@ -226,7 +207,7 @@ export function AddGameForm({ tags, username }: { tags: string[]; username: stri
             rows={4}
             required
             aria-label="Description"
-            placeholder="What makes your game fun? Tell players in a sentence or two."
+            placeholder="What makes this game fun? Tell players in a sentence or two."
             className={cn(FIELD, "block w-full resize-none p-3 text-[13px] font-semibold text-white outline-none placeholder:text-white/40 focus:border-[#ffcc00]")}
           />
         </div>
@@ -272,7 +253,7 @@ export function AddGameForm({ tags, username }: { tags: string[]; username: stri
               onChange={(e) => setEmail(e.target.value)}
               required
               autoComplete="email"
-              placeholder="you@yourstudio.com"
+              placeholder="you@example.com"
               className="min-w-0 flex-1 bg-transparent text-[13px] font-semibold text-white outline-none placeholder:text-white/40"
             />
           </label>
