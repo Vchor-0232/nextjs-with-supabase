@@ -15,9 +15,9 @@ import { robloxOAuthConfig } from "@/lib/roblox-oauth";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 
-// Developers add their own Roblox games here. First they connect their
-// Roblox account (so we know which games are theirs), then submit a game;
-// it shows on Gamesprout once an admin approves it.
+// Anyone signed in can add a Roblox game here, whether or not they made it;
+// it shows on Gamesprout once an admin approves it. Connecting a Roblox
+// account is optional: games the person owns are marked "Owner verified".
 
 // The admin "Import more games now" button can search for up to a minute.
 export const maxDuration = 60;
@@ -36,8 +36,27 @@ type Submission = {
   status: "pending" | "approved" | "rejected";
   submitted_at: string;
   contact_email?: string;
+  owner_verified?: boolean;
   games: { title: string } | null;
 };
+
+// Games waiting for review, oldest first. owner_verified comes with the
+// 2026-12-12 database update; until that's been run, load without it.
+async function loadReviewQueue(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const columns = "game_id, status, submitted_at, contact_email, games(title)";
+  const pending = (select: string) =>
+    supabase
+      .from("game_submissions")
+      .select(select)
+      .eq("status", "pending")
+      .order("submitted_at", { ascending: true });
+  const res = await pending(`${columns}, owner_verified`);
+  const missingColumn =
+    res.error &&
+    (res.error.code === "42703" || res.error.code === "PGRST204") &&
+    res.error.message.includes("owner_verified");
+  return missingColumn ? pending(columns) : res;
+}
 
 const STATUS_STYLE = {
   pending: "bg-white/20 text-white/80",
@@ -88,11 +107,7 @@ async function Developer({
   const isAdmin = Boolean(profileRes.data?.is_admin);
   const [queueRes, libraryRes] = isAdmin
     ? await Promise.all([
-        supabase
-          .from("game_submissions")
-          .select("game_id, status, submitted_at, contact_email, games(title)")
-          .eq("status", "pending")
-          .order("submitted_at", { ascending: true }),
+        loadReviewQueue(supabase),
         supabase.from("games").select("id", { count: "exact", head: true }).eq("is_published", true),
       ])
     : [null, null];
@@ -101,56 +116,54 @@ async function Developer({
 
   return (
     <>
-      <div
-        className={cn(
-          "flex items-center justify-between gap-3",
-          // Before connecting, the title sits lower with space around it (design).
-          !link && "mt-[72px] mb-[58px] lg:mt-0 lg:mb-2",
-        )}
-      >
+      <div className="flex items-center justify-between gap-3">
         <PageTitle>Add Game</PageTitle>
         {link && <ConnectedBadge username={link.roblox_username} />}
       </div>
+      <p className="mb-3 text-[13px] font-semibold text-white/60">
+        Know a fun Roblox game? Add it to Gamesprout. You don&apos;t have to be the one who made
+        it. We check every game before it goes live.
+      </p>
 
-      {!link ? (
-        <ConnectRoblox
-          available={robloxOAuthConfig() !== null}
-          message={query.error ? (ERRORS[query.error] ?? ERRORS.server) : null}
-        />
+      {query.error && (
+        <p role="alert" className="mb-2.5 rounded-[16px] bg-red-950/70 px-3 py-2 text-[13px] font-semibold text-red-100">
+          {ERRORS[query.error] ?? ERRORS.server}
+        </p>
+      )}
+      {query.connected && link && (
+        <p role="status" className="mb-2.5 rounded-[16px] border border-[#4d62db]/85 bg-[#4d62db]/20 px-3.5 py-2 text-[13px] font-semibold">
+          Connected to Roblox as @{link.roblox_username}. Games you own will show as Owner verified.
+        </p>
+      )}
+
+      <AddGameForm tags={(tagsRes.data ?? []).map((t: { name: string }) => t.name)} />
+
+      {mine.length > 0 && (
+        <section className="mt-6 flex flex-col gap-2">
+          <SectionHeading title={`Games you added (${mine.length})`} />
+          <ul className="flex flex-col gap-2">
+            {mine.map((s) => (
+              <li key={s.game_id} className="flex items-center gap-3 rounded-[16px] border border-white/10 bg-white/[0.07] px-3 py-2.5">
+                <Link href={`/games/${s.game_id}`} className="min-w-0 flex-1 truncate text-sm font-extrabold hover:underline">
+                  {s.games?.title ?? "Game"}
+                </Link>
+                <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-xs font-extrabold capitalize", STATUS_STYLE[s.status])}>
+                  {s.status === "pending" ? "In review" : s.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {link ? (
+        <div className="mt-6 flex justify-center">
+          <DisconnectButton />
+        </div>
       ) : (
-        <>
-          {query.connected && (
-            <p role="status" className="mb-2.5 rounded-[16px] border border-[#4d62db]/85 bg-[#4d62db]/20 px-3.5 py-2 text-[13px] font-semibold">
-              Connected to Roblox as @{link.roblox_username}. Paste a game link and tap Verify.
-            </p>
-          )}
-          <AddGameForm
-            tags={(tagsRes.data ?? []).map((t: { name: string }) => t.name)}
-            username={link.roblox_username}
-          />
-
-          {mine.length > 0 && (
-            <section className="mt-6 flex flex-col gap-2">
-              <SectionHeading title={`Your games (${mine.length})`} />
-              <ul className="flex flex-col gap-2">
-                {mine.map((s) => (
-                  <li key={s.game_id} className="flex items-center gap-3 rounded-[16px] border border-white/10 bg-white/[0.07] px-3 py-2.5">
-                    <Link href={`/games/${s.game_id}`} className="min-w-0 flex-1 truncate text-sm font-extrabold hover:underline">
-                      {s.games?.title ?? "Game"}
-                    </Link>
-                    <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-xs font-extrabold capitalize", STATUS_STYLE[s.status])}>
-                      {s.status === "pending" ? "In review" : s.status}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <div className="mt-6 flex justify-center">
-            <DisconnectButton />
-          </div>
-        </>
+        <div className="mt-6">
+          <ConnectRoblox available={robloxOAuthConfig() !== null} />
+        </div>
       )}
 
       {isAdmin && (
@@ -182,7 +195,10 @@ async function Developer({
                     <Link href={`/games/${s.game_id}`} className="block truncate text-sm font-extrabold hover:underline">
                       {s.games?.title ?? "Game"}
                     </Link>
-                    <span className="block truncate text-xs text-white/60">{s.contact_email}</span>
+                    <span className="block truncate text-xs text-white/60">
+                      {s.owner_verified && <span className="font-extrabold text-[#ffcc00]">Owner verified · </span>}
+                      {s.contact_email}
+                    </span>
                   </span>
                   <ReviewButtons gameId={s.game_id} />
                 </li>

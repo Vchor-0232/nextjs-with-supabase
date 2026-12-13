@@ -1,5 +1,6 @@
 "use server";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { fetchRobloxGames, ownsRobloxGame, placeIdFromUrl, type RobloxGameInfo } from "@/lib/roblox";
 import { importSmallRobloxGames } from "@/lib/roblox-import";
@@ -7,8 +8,11 @@ import { syncRobloxStats } from "@/lib/roblox-sync";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-// Server side of the Developer page. Every check runs here (again on
-// submit), so the page can't be tricked into adding someone else's game.
+// Server side of the Add Game page. Anyone who's signed in can add a Roblox
+// game, whether or not they made it; an admin approves it before it shows.
+// People who connected their Roblox account and own the game get it marked
+// "Owner verified" for reviewers. Every check runs here (again on submit),
+// so the page can't be tricked into marking a game as someone's own.
 
 export type GamePreview = {
   placeId: number;
@@ -16,7 +20,7 @@ export type GamePreview = {
   creator: string | null;
   ratingPct: number | null;
   playing: number;
-  ownerVerified: boolean;
+  ownerVerified: boolean; // the connected Roblox account owns this game
   existingGameId: string | null; // already on Gamesprout
 };
 
@@ -43,7 +47,12 @@ function toPlaceId(input: string) {
   return placeIdFromUrl(trimmed.includes("roblox.com") ? trimmed : `roblox.com/${trimmed.replace(/^\/+/, "")}`);
 }
 
-async function lookUp(link: string, robloxUserId: number): Promise<Result<{ info: RobloxGameInfo; preview: GamePreview }>> {
+// robloxUserId: the person's connected Roblox account, or null if they
+// haven't connected one (then the game just isn't marked as theirs).
+async function lookUp(
+  link: string,
+  robloxUserId: number | null,
+): Promise<Result<{ info: RobloxGameInfo; preview: GamePreview }>> {
   const placeId = toPlaceId(link);
   if (!placeId) {
     return { ok: false, error: "That doesn't look like a Roblox game link (roblox.com/games/123…)." };
@@ -54,11 +63,15 @@ async function lookUp(link: string, robloxUserId: number): Promise<Result<{ info
   }
   const info = lookup.info;
 
+  // Owning the game is optional, so if Roblox can't tell us (e.g. the
+  // groups API is down), carry on without the "Owner verified" mark.
   let owner = false;
-  try {
-    owner = await ownsRobloxGame(info, robloxUserId);
-  } catch {
-    return { ok: false, error: "Couldn't check who owns this game on Roblox. Try again." };
+  if (robloxUserId !== null) {
+    try {
+      owner = await ownsRobloxGame(info, robloxUserId);
+    } catch {
+      owner = false;
+    }
   }
 
   const admin = createAdminClient();
@@ -89,11 +102,27 @@ async function lookUp(link: string, robloxUserId: number): Promise<Result<{ info
   };
 }
 
+const robloxIdOf = (dev: { link: { roblox_user_id: number | string } | null }) =>
+  dev.link ? Number(dev.link.roblox_user_id) : null;
+
+// Saves the submission. owner_verified comes with the 2026-12-12 database
+// update; until that's been run, save without it.
+async function saveSubmission(admin: SupabaseClient, row: Record<string, unknown>) {
+  const first = await admin.from("game_submissions").insert(row);
+  const missingColumn =
+    first.error &&
+    (first.error.code === "PGRST204" || first.error.code === "42703") &&
+    first.error.message.includes("owner_verified");
+  if (!missingColumn) return first;
+  const older = { ...row };
+  delete older.owner_verified;
+  return admin.from("game_submissions").insert(older);
+}
+
 export async function verifyGame(link: string): Promise<Result<GamePreview>> {
   const dev = await signedInDeveloper();
   if (!dev) return { ok: false, error: "Please log in again." };
-  if (!dev.link) return { ok: false, error: "Connect your Roblox account first." };
-  const res = await lookUp(link, Number(dev.link.roblox_user_id));
+  const res = await lookUp(link, robloxIdOf(dev));
   return res.ok ? { ok: true, data: res.data.preview } : res;
 }
 
@@ -106,7 +135,6 @@ export async function submitGame(input: {
 }): Promise<Result<{ gameId: string }>> {
   const dev = await signedInDeveloper();
   if (!dev) return { ok: false, error: "Please log in again." };
-  if (!dev.link) return { ok: false, error: "Connect your Roblox account first." };
 
   const description = input.description.trim();
   const email = input.email.trim();
@@ -129,15 +157,14 @@ export async function submitGame(input: {
     return { ok: false, error: `You have ${MAX_PENDING} games waiting for review. Please wait for those first.` };
   }
 
-  const found = await lookUp(input.link, Number(dev.link.roblox_user_id));
+  const found = await lookUp(input.link, robloxIdOf(dev));
   if (!found.ok) return found;
   const { info, preview } = found.data;
-  if (!preview.ownerVerified) {
-    return { ok: false, error: `This game isn't owned by @${dev.link.roblox_username} on Roblox.` };
-  }
   if (preview.existingGameId) return { ok: false, error: "This game is already on Gamesprout." };
 
-  // The game waits unpublished until it's approved.
+  // The game waits unpublished until it's approved. developer_id is whoever
+  // added it (so they can preview the page while it's in review); the game
+  // page credits the creator from Roblox, not them.
   const { data: game, error: gameError } = await admin
     .from("games")
     .insert({
@@ -152,18 +179,19 @@ export async function submitGame(input: {
     .single();
   if (gameError || !game) {
     console.error("Couldn't add game:", gameError?.message);
-    return { ok: false, error: "Couldn't save your game. Try again." };
+    return { ok: false, error: "Couldn't save the game. Try again." };
   }
 
   const [tagRows] = await Promise.all([
     tags.length ? admin.from("tags").select("id").in("name", tags) : Promise.resolve({ data: [] }),
   ]);
   const results = await Promise.all([
-    admin.from("game_submissions").insert({
+    saveSubmission(admin, {
       game_id: game.id,
       user_id: dev.userId,
       roblox_universe_id: info.universeId,
       contact_email: email,
+      owner_verified: preview.ownerVerified,
     }),
     (tagRows.data ?? []).length
       ? admin.from("game_tags").insert(
@@ -198,7 +226,7 @@ export async function submitGame(input: {
     console.error("Submission details failed:", failed.error.message);
     // Don't leave a half-saved game behind.
     await admin.from("games").delete().eq("id", game.id);
-    return { ok: false, error: "Couldn't save your game. Try again." };
+    return { ok: false, error: "Couldn't save the game. Try again." };
   }
 
   revalidatePath("/protected/developer");

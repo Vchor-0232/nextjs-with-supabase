@@ -23,8 +23,8 @@ export default function SettingsPage() {
         <Link href="/protected/developer" className={row}>
           <Gamepad2 className="h-5 w-5 text-[#8c9bff]" aria-hidden="true" />
           <span className="flex-1">
-            Add your game
-            <span className="block text-xs font-semibold text-white/60">For Roblox developers</span>
+            Add a game
+            <span className="block text-xs font-semibold text-white/60">Share a Roblox game you like</span>
           </span>
           <ChevronRight className="h-5 w-5 text-neutral-500" aria-hidden="true" />
         </Link>
