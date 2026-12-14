@@ -1,5 +1,5 @@
 import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { importSmallRobloxGames, maxVisits } from "@/lib/roblox-import";
+import { hideLowQualityImports, importSmallRobloxGames, maxVisits } from "@/lib/roblox-import";
 import { syncRobloxStats } from "@/lib/roblox-sync";
 
 // 1. Imports small Roblox games (under ROBLOX_MAX_VISITS visits) that
@@ -7,7 +7,8 @@ import { syncRobloxStats } from "@/lib/roblox-sync";
 // 2. Copies visits, likes, players, icons and screenshots for every
 //    published game into the roblox_stats table.
 // 3. Hides imported games that have grown past the limit, so the site
-//    keeps featuring small games. Games people added themselves are never
+//    keeps featuring small games, and imported games that fail the slop
+//    filter (lib/game-quality.ts). Games people added themselves are never
 //    hidden, and hidden games keep their reviews.
 // Vercel calls this once a day (see vercel.json) and sends the CRON_SECRET,
 // so nobody else can trigger it.
@@ -68,9 +69,18 @@ export async function GET(request: Request) {
     hidden = data?.length ?? 0;
   }
 
+  // Hide imported games that fail the slop filter with today's numbers.
+  let lowQuality: unknown;
+  try {
+    lowQuality = await hideLowQualityImports(supabase);
+  } catch (e) {
+    lowQuality = { hidden: 0, error: e instanceof Error ? e.message : String(e) };
+  }
+
   return Response.json({
     import: importResult,
     hiddenOverLimit: hidden,
+    hiddenLowQuality: lowQuality,
     ...sync,
   });
 }

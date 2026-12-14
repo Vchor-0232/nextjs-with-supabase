@@ -271,7 +271,7 @@ export async function reviewSubmission(gameId: string, approve: boolean): Promis
 // Admins: search Roblox for more small games right now (instead of waiting
 // for the daily update), then fill in their numbers and pictures.
 export async function importMoreGames(): Promise<
-  Result<{ imported: number; found: number; searched: string[]; note: string | null }>
+  Result<{ imported: number; found: number; skipped: number; searched: string[]; note: string | null }>
 > {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
@@ -296,6 +296,10 @@ export async function importMoreGames(): Promise<
       data: {
         imported: result.imported,
         found: "smallGamesFound" in result ? (result.smallGamesFound ?? 0) : 0,
+        skipped:
+          "skippedLowQuality" in result && result.skippedLowQuality
+            ? Object.values(result.skippedLowQuality).reduce((sum, n) => sum + (n ?? 0), 0)
+            : 0,
         searched: "searched" in result ? (result.searched ?? []) : [],
         note: "note" in result ? (result.note ?? null) : null,
       },
