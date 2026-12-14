@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { slopReasons, type SlopReason } from "@/lib/game-quality";
 import { placeIdFromUrl, searchSmallRobloxGames } from "@/lib/roblox";
 
 // Gamesprout features small Roblox games: under 100K total visits by
@@ -143,10 +144,84 @@ export async function importSmallRobloxGames(
     newGameIds,
     searched: found.searched,
     smallGamesFound: found.games.length,
+    // Small games left out by the slop filter (lib/game-quality.ts), by reason.
+    skippedLowQuality: found.skipped,
     searchErrors: found.errors,
     maxVisits: maxVisits(),
     errors,
   };
+}
+
+type StatsForQuality = {
+  game_id: string;
+  name: string | null;
+  description: string | null;
+  visits: number | null;
+  favorites: number | null;
+  up_votes: number | null;
+  down_votes: number | null;
+  roblox_created_at: string | null;
+  games: { title: string } | null;
+};
+
+/**
+ * Hides imported games that fail the slop filter, going by their latest
+ * Roblox numbers. Games people added themselves are never touched, and
+ * hidden games keep their reviews. Needs the secret-key client.
+ */
+export async function hideLowQualityImports(supabase: SupabaseClient) {
+  const failing: string[] = [];
+  const reasons: Partial<Record<SlopReason, number>> = {};
+  const PAGE = 1000; // Supabase returns at most 1,000 rows per request
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("roblox_stats")
+      .select(
+        "game_id, name, description, visits, favorites, up_votes, down_votes, roblox_created_at, games!inner(title, source, is_published)",
+      )
+      .eq("games.source", "roblox_import")
+      .eq("games.is_published", true)
+      .order("game_id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as unknown as StatsForQuality[];
+    for (const r of rows) {
+      // Not synced yet: wait for real numbers before judging it.
+      if (r.visits === null || r.up_votes === null) continue;
+      const [reason] = slopReasons(
+        {
+          name: r.name ?? r.games?.title ?? "",
+          description: r.description,
+          visits: Number(r.visits),
+          favorites: r.favorites === null ? null : Number(r.favorites),
+          upVotes: Number(r.up_votes),
+          downVotes: r.down_votes === null ? null : Number(r.down_votes),
+          createdAt: r.roblox_created_at,
+        },
+        // Already on Gamesprout: don't hide it just for being new.
+        { checkAge: false },
+      );
+      if (reason) {
+        failing.push(r.game_id);
+        reasons[reason] = (reasons[reason] ?? 0) + 1;
+      }
+    }
+    if (rows.length < PAGE) break;
+  }
+
+  let hidden = 0;
+  for (let i = 0; i < failing.length; i += 100) {
+    const { data, error } = await supabase
+      .from("games")
+      .update({ is_published: false })
+      .in("id", failing.slice(i, i + 100))
+      .eq("source", "roblox_import")
+      .eq("is_published", true)
+      .select("id");
+    if (error) throw new Error(error.message);
+    hidden += data?.length ?? 0;
+  }
+  return { hidden, reasons };
 }
 
 async function findOrCreateTag(

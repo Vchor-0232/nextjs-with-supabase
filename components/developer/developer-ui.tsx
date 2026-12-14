@@ -360,14 +360,17 @@ export function ImportGamesButton() {
       setMessage(null);
       const res = await importMoreGames();
       if (!res.ok) return setMessage({ ok: false, text: res.error });
-      const { imported, found, searched, note } = res.data;
+      const { imported, found, skipped, searched, note } = res.data;
+      const slop = skipped > 0 ? ` Skipped ${skipped} low-quality game${skipped === 1 ? "" : "s"}.` : "";
       setMessage({
         ok: true,
         text:
           note ??
           (imported > 0
-            ? `Added ${imported} new game${imported === 1 ? "" : "s"}! (Searched: ${searched.join(", ")})`
-            : `No new games this time (found ${found} small games, all already here). Try again for different keywords.`),
+            ? `Added ${imported} new game${imported === 1 ? "" : "s"}!${slop} (Searched: ${searched.join(", ")})`
+            : found > 0
+              ? `No new games this time (found ${found} good small games, all already here).${slop} Try again for different keywords.`
+              : `No new games this time.${slop} Try again for different keywords.`),
       });
       router.refresh();
     });

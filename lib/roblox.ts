@@ -2,6 +2,8 @@
 // These are the same endpoints roblox.com uses; Roblox can change them, so
 // every call checks its response and reports a readable error.
 
+import { passesRatings, slopReasons, type SlopReason } from "@/lib/game-quality";
+
 const BATCH = 50; // Roblox rejects more than 50 universe IDs per request
 const PLACE_ID = /roblox\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?games\/(\d+)/i;
 
@@ -250,22 +252,25 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * games with fewer than `maxVisits` total visits. Roblox's charts only list
  * huge games, so search is the way to find small ones.
  *
- * To skip empty or broken games, a game also needs at least `minVotes`
- * thumbs-up and at least 60% thumbs-up overall.
+ * Low-quality games ("slop") are skipped: see lib/game-quality.ts.
+ * `skipped` counts them, by the first reason each one failed.
  */
 export async function searchSmallRobloxGames({
   keywords,
   maxVisits,
-  minVotes = 10,
   pagesPerKeyword = 2,
   deadline,
 }: {
   keywords: string[];
   maxVisits: number;
-  minVotes?: number;
   pagesPerKeyword?: number;
   deadline: number; // Date.now() value to stop searching at
-}): Promise<{ games: SmallRobloxGame[]; searched: string[]; errors: string[] }> {
+}): Promise<{
+  games: SmallRobloxGame[];
+  searched: string[];
+  errors: string[];
+  skipped: Partial<Record<SlopReason, number>>;
+}> {
   const sessionId = crypto.randomUUID();
   const candidates = new Map<number, SearchGame & { keyword: string }>();
   const searched: string[] = [];
@@ -303,7 +308,8 @@ export async function searchSmallRobloxGames({
           const down = g.totalDownVotes ?? 0;
           if (g.isSponsored || !g.rootPlaceId || candidates.has(g.rootPlaceId)) continue;
           if (!ALLOWED_MATURITY.has((g.contentMaturity ?? "").toLowerCase())) continue;
-          if (up < minVotes || up / (up + down) < 0.6) continue;
+          // Too few ratings or too many thumbs-down: no need to look closer.
+          if (!passesRatings(up, down)) continue;
           candidates.set(g.rootPlaceId, { ...g, keyword });
         }
       }
@@ -314,16 +320,38 @@ export async function searchSmallRobloxGames({
     searched.push(keyword);
   }
 
-  // Search results don't include visits or genre, so look those up.
+  // Search results don't include visits, favorites, description or genre,
+  // so look those up. If Roblox refuses one batch (it rate limits), keep the
+  // games from the other batches instead of losing the whole run.
   const games: SmallRobloxGame[] = [];
+  const skipped: Partial<Record<SlopReason, number>> = {};
   for (const group of chunk([...candidates.values()], BATCH)) {
-    const details = await getJson<{ data: (GameDetail & { genre_l1?: string; genre?: string })[] }>(
-      `https://games.roblox.com/v1/games?universeIds=${group.map((g) => g.universeId).join(",")}`,
-    );
+    let details: { data: (GameDetail & { genre_l1?: string; genre?: string })[] };
+    try {
+      details = await getJson(
+        `https://games.roblox.com/v1/games?universeIds=${group.map((g) => g.universeId).join(",")}`,
+      );
+    } catch (e) {
+      errors.push(`game details: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
     const byUniverse = new Map(details.data.map((d) => [d.id, d]));
     for (const g of group) {
       const d = byUniverse.get(g.universeId);
       if (!d || (d.visits ?? Infinity) >= maxVisits) continue;
+      const [reason] = slopReasons({
+        name: d.name ?? g.name,
+        description: d.description ?? null,
+        visits: d.visits ?? null,
+        favorites: d.favoritedCount ?? null,
+        upVotes: g.totalUpVotes ?? null,
+        downVotes: g.totalDownVotes ?? null,
+        createdAt: d.created ?? null,
+      });
+      if (reason) {
+        skipped[reason] = (skipped[reason] ?? 0) + 1;
+        continue;
+      }
       const genre = d.genre_l1 || (d.genre && d.genre !== "All" ? d.genre : null);
       games.push({
         universeId: g.universeId,
@@ -336,7 +364,7 @@ export async function searchSmallRobloxGames({
       });
     }
   }
-  return { games, searched, errors };
+  return { games, searched, errors, skipped };
 }
 
 // --- Checking who owns a game (Developer page) --------------------------------
