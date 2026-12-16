@@ -4,7 +4,11 @@
 
 import { passesRatings, slopReasons, type SlopReason } from "@/lib/game-quality";
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 const BATCH = 50; // Roblox rejects more than 50 universe IDs per request
+// Waits of 2s, 4s, 8s (or what Roblox asks) before giving up on a request.
+const SYNC_RETRIES = 3;
 const PLACE_ID = /roblox\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?games\/(\d+)/i;
 
 export type RobloxGameInfo = {
@@ -37,15 +41,18 @@ export function placeIdFromUrl(url: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-async function getJson<T>(url: string): Promise<T> {
+// On "too many requests" (429), waits and tries again, up to `retries`
+// times, waiting longer each time (or as long as Roblox asks).
+async function getJson<T>(url: string, { retries = 1 }: { retries?: number } = {}): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(url, {
       headers: { accept: "application/json" },
       cache: "no-store",
     });
-    // Too many requests: wait a moment and try once more.
-    if (res.status === 429 && attempt === 0) {
-      await new Promise((r) => setTimeout(r, 2000));
+    if (res.status === 429 && attempt < retries) {
+      const asked = Number(res.headers.get("retry-after"));
+      const wait = Number.isFinite(asked) && asked > 0 ? asked * 1000 : 2000 * 2 ** attempt;
+      await sleep(Math.min(wait, 15_000));
       continue;
     }
     if (!res.ok) {
@@ -65,6 +72,7 @@ function chunk<T>(items: T[], size: number) {
 async function universeForPlace(placeId: number) {
   const data = await getJson<{ universeId: number | null }>(
     `https://apis.roblox.com/universes/v1/places/${placeId}/universe`,
+    { retries: SYNC_RETRIES },
   );
   return data.universeId;
 }
@@ -120,25 +128,34 @@ export async function fetchRobloxGames(
   for (const ids of chunk([...placeByUniverse.keys()], BATCH)) {
     const list = ids.join(",");
     try {
-      const [games, votes, icons, shots] = await Promise.all([
-        getJson<{ data: GameDetail[] }>(
-          `https://games.roblox.com/v1/games?universeIds=${list}`,
-        ),
-        getJson<{ data: { id: number; upVotes: number; downVotes: number }[] }>(
-          `https://games.roblox.com/v1/games/votes?universeIds=${list}`,
-        ),
-        getJson<{ data: { targetId: number; state: string; imageUrl: string | null }[] }>(
-          `https://thumbnails.roblox.com/v1/games/icons?universeIds=${list}&size=512x512&format=Png&isCircular=false`,
-        ).catch(() => ({ data: [] })), // images are nice-to-have
-        getJson<{
-          data: {
-            universeId: number;
-            thumbnails: { state: string; imageUrl: string | null }[];
-          }[];
-        }>(
-          `https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${list}&countPerUniverse=3&size=768x432&format=Png&defaults=false`,
-        ).catch(() => ({ data: [] })),
-      ]);
+      // One request at a time, retrying when Roblox says "too many
+      // requests", so a busy moment doesn't wipe out a whole batch.
+      const games = await getJson<{ data: GameDetail[] }>(
+        `https://games.roblox.com/v1/games?universeIds=${list}`,
+        { retries: SYNC_RETRIES },
+      );
+      const votes = await getJson<{ data: { id: number; upVotes: number; downVotes: number }[] }>(
+        `https://games.roblox.com/v1/games/votes?universeIds=${list}`,
+        { retries: SYNC_RETRIES },
+      );
+      // Images are nice-to-have: carry on without them if Roblox refuses.
+      const icons = await getJson<{
+        data: { targetId: number; state: string; imageUrl: string | null }[];
+      }>(
+        `https://thumbnails.roblox.com/v1/games/icons?universeIds=${list}&size=512x512&format=Png&isCircular=false`,
+        { retries: SYNC_RETRIES },
+      ).catch(() => ({ data: [] as { targetId: number; state: string; imageUrl: string | null }[] }));
+      const shots = await getJson<{
+        data: {
+          universeId: number;
+          thumbnails: { state: string; imageUrl: string | null }[];
+        }[];
+      }>(
+        `https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${list}&countPerUniverse=3&size=768x432&format=Png&defaults=false`,
+        { retries: SYNC_RETRIES },
+      ).catch(() => ({
+        data: [] as { universeId: number; thumbnails: { state: string; imageUrl: string | null }[] }[],
+      }));
 
       const voteById = new Map(votes.data.map((v) => [v.id, v]));
       const iconById = new Map(
@@ -244,8 +261,6 @@ type SearchGame = {
 // Many Gamesprout users are kids, so only import games Roblox rates
 // "Minimal" or "Mild". Sponsored (paid) placements are skipped too.
 const ALLOWED_MATURITY = new Set(["minimal", "mild"]);
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Searches Roblox (the same search as roblox.com) for each keyword and keeps

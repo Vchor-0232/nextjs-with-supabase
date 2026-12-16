@@ -46,7 +46,7 @@ type GameRow = {
   created_at: string;
 };
 
-// Copied from Roblox by the daily sync (see app/api/cron/sync-roblox).
+// Copied from Roblox by the daily sync (see app/api/cron/update-roblox-stats).
 type RobloxStatsRow = {
   game_id: string;
   visits: number | string | null;
