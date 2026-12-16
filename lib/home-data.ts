@@ -1,6 +1,7 @@
 import { getPresence } from "@/lib/presence";
 import { isOnline } from "@/lib/presence-shared";
 import { createClient } from "@/lib/supabase/server";
+import { readAllPages, readByIds } from "@/lib/supabase/paging";
 
 export type FriendCard = {
   id: string;
@@ -71,10 +72,6 @@ type GameStatsRow = {
 
 const PROFILE_COLUMNS = "id, username, display_name, avatar_url";
 
-// How many of the newest published games to rank. Plenty while Gamesprout
-// is small; move the ranking into a database view once there are more.
-const GAMES_TO_RANK = 100;
-
 // Everything the Home page shows, read as the logged-in user (so the
 // database's security rules decide what they can see).
 export async function getHomeData(userId: string) {
@@ -144,14 +141,18 @@ async function buildGameCards(supabase: Supabase, games: GameRow[]) {
 
   const [statsRes, tagsRes, robloxRes] = ids.length
     ? await Promise.all([
-        supabase
-          .from("game_stats")
-          .select("game_id, avg_rating, rating_count, view_count")
-          .in("game_id", ids),
-        supabase
-          .from("game_tags")
-          .select("game_id, tags(name)")
-          .in("game_id", ids),
+        readByIds(ids, (part) =>
+          supabase
+            .from("game_stats")
+            .select("game_id, avg_rating, rating_count, view_count")
+            .in("game_id", part),
+        ),
+        readByIds(ids, (part) =>
+          supabase
+            .from("game_tags")
+            .select("game_id, tags(name)")
+            .in("game_id", part),
+        ),
         loadRobloxStats(supabase, ids),
       ])
     : [null, null, null];
@@ -221,12 +222,16 @@ async function buildGameCards(supabase: Supabase, games: GameRow[]) {
 // Reads roblox_stats, including the columns from the 2026-11-14 migration
 // when it has been run (and without them until then).
 async function loadRobloxStats(supabase: Supabase, ids: string[]) {
-  const full = await supabase
-    .from("roblox_stats")
-    .select(`${ROBLOX_COLUMNS}, max_players, roblox_created_at`)
-    .in("game_id", ids);
+  const full = await readByIds(ids, (part) =>
+    supabase
+      .from("roblox_stats")
+      .select(`${ROBLOX_COLUMNS}, max_players, roblox_created_at`)
+      .in("game_id", part),
+  );
   if (!full.error || full.error.code !== "42703") return full;
-  return supabase.from("roblox_stats").select(ROBLOX_COLUMNS).in("game_id", ids);
+  return readByIds(ids, (part) =>
+    supabase.from("roblox_stats").select(ROBLOX_COLUMNS).in("game_id", part),
+  );
 }
 
 type RankedCard = Awaited<ReturnType<typeof buildGameCards>>["cards"][number];
@@ -256,12 +261,16 @@ const toListing = (c: RankedCard): GameListing => ({
 export async function getGameLists() {
   const supabase = await createClient();
 
-  const gamesRes = await supabase
-    .from("games")
-    .select("id, title, thumbnail_url, created_at")
-    .eq("is_published", true)
-    .order("created_at", { ascending: false })
-    .limit(GAMES_TO_RANK);
+  // Every published game, newest first (read in pages, so there's no cap).
+  const gamesRes = await readAllPages((from, to) =>
+    supabase
+      .from("games")
+      .select("id, title, thumbnail_url, created_at")
+      .eq("is_published", true)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
 
   const { cards, error: cardsError } = await buildGameCards(
     supabase,

@@ -1,5 +1,6 @@
 import { getGameLists, type GameListing } from "@/lib/home-data";
 import { createClient } from "@/lib/supabase/server";
+import { readAllPages, readByIds } from "@/lib/supabase/paging";
 
 // Charts ranks games for a time range using the daily snapshots the sync
 // saves in roblox_stats_daily:
@@ -40,14 +41,22 @@ export async function getCharts(period: Period) {
   const today = new Date();
   const since = isoDay(new Date(today.getTime() - 32 * DAY));
   // Missing until the 2026-11-14 migration is run; Charts still works.
-  const dailyRes = all.length
-    ? await supabase
-        .from("roblox_stats_daily")
-        .select("game_id, day, visits, playing")
-        .in("game_id", all.map((g) => g.id))
-        .gte("day", since)
-        .order("day", { ascending: true })
-    : { data: [], error: null };
+  // About 33 rows per game, so this is read in groups and pages (Supabase
+  // returns at most 1,000 rows per request).
+  const dailyRes = await readByIds(
+    all.map((g) => g.id),
+    (part) =>
+      readAllPages((from, to) =>
+        supabase
+          .from("roblox_stats_daily")
+          .select("game_id, day, visits, playing")
+          .in("game_id", part)
+          .gte("day", since)
+          .order("day", { ascending: true })
+          .order("game_id")
+          .range(from, to),
+      ),
+  );
   const history = new Map<string, Snapshot[]>();
   for (const row of (dailyRes.data ?? []) as Snapshot[]) {
     history.set(row.game_id, [...(history.get(row.game_id) ?? []), row]);
