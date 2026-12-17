@@ -3,8 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { fetchRobloxGames, ownsRobloxGame, placeIdFromUrl, type RobloxGameInfo } from "@/lib/roblox";
-import { importSmallRobloxGames } from "@/lib/roblox-import";
-import { syncRobloxStats } from "@/lib/roblox-sync";
+import { importSmallRobloxGames, publishPendingImports } from "@/lib/roblox-import";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -289,7 +288,9 @@ export async function importMoreGames(): Promise<
   try {
     // Up to ~35s of searching, leaving time to sync the new games.
     const result = await importSmallRobloxGames(admin, { searchMs: 35_000 });
-    if (result.newGameIds.length) await syncRobloxStats(admin, result.newGameIds);
+    // Fill in their numbers and publish the ones that pass. Any Roblox
+    // doesn't answer for stay hidden until the next scheduled import.
+    if (result.newGameIds.length) await publishPendingImports(admin);
     revalidatePath("/protected", "layout");
     return {
       ok: true,
