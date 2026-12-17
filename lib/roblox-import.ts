@@ -132,7 +132,7 @@ export async function importSmallRobloxGames(
     }
   }
 
-  const [found, gamesRes, statsRes] = await Promise.all([
+  const [found, gamesRes, statsRes, skipsRes] = await Promise.all([
     // Leave time for the stats sync that runs after this.
     searchSmallRobloxGames({
       keywords: pickKeywords(),
@@ -147,6 +147,11 @@ export async function importSmallRobloxGames(
     readAllPages((from, to) =>
       supabase.from("roblox_stats").select("place_id").order("game_id").range(from, to),
     ),
+    // Slop games deleted earlier (see deleteHiddenImports), so they aren't
+    // added again. Fails softly if the table hasn't been created yet.
+    readAllPages((from, to) =>
+      supabase.from("roblox_import_skips").select("place_id").order("place_id").range(from, to),
+    ),
   ]);
   if (gamesRes.error) throw new Error(gamesRes.error.message);
 
@@ -155,7 +160,7 @@ export async function importSmallRobloxGames(
     const id = placeIdFromUrl(g.roblox_url ?? "");
     if (id) existing.add(id);
   }
-  for (const r of (statsRes.data ?? []) as { place_id: number | null }[]) {
+  for (const r of [...(statsRes.data ?? []), ...(skipsRes.data ?? [])] as { place_id: number | null }[]) {
     if (r.place_id) existing.add(Number(r.place_id));
   }
 
@@ -228,8 +233,9 @@ type StatsForQuality = {
 
 /**
  * Hides imported games that fail the slop filter, going by their latest
- * Roblox numbers. Games people added themselves are never touched, and
- * hidden games keep their reviews. Needs the secret-key client.
+ * Roblox numbers. Games people added themselves are never touched. The
+ * daily job then deletes hidden imports (deleteHiddenImports). Needs the
+ * secret-key client.
  */
 export async function hideLowQualityImports(supabase: SupabaseClient) {
   const failing: string[] = [];
@@ -384,4 +390,58 @@ export async function publishPendingImports(supabase: SupabaseClient) {
     published += res.data?.length ?? 0;
   }
   return { waiting: ids.length, published, rejected, stillWaiting };
+}
+
+// --- Clearing out hidden imported games -------------------------------------
+
+/**
+ * Deletes imported games that are hidden (grew past the visit limit, or
+ * failed the slop filter), along with their reviews, comments and stats.
+ * Slop games are added to roblox_import_skips first so the import doesn't
+ * bring them back. Games still waiting to be published (no Roblox numbers
+ * yet) and games people added themselves are never touched. Needs the
+ * secret-key client.
+ */
+export async function deleteHiddenImports(supabase: SupabaseClient) {
+  const res = await readAllPages((from, to) =>
+    supabase
+      .from("roblox_stats")
+      .select("game_id, place_id, visits, games!inner(source, is_published)")
+      .not("visits", "is", null)
+      .eq("games.source", "roblox_import")
+      .eq("games.is_published", false)
+      .order("game_id")
+      .range(from, to),
+  );
+  if (res.error) throw new Error(`Couldn't list hidden games: ${res.error.message}`);
+  const rows = res.data as { game_id: string; place_id: number | null; visits: number }[];
+  if (!rows.length) return { deleted: 0, skipped: 0 };
+
+  // Under the visit limit but hidden means it was hidden as slop.
+  const limit = maxVisits();
+  const slop = rows
+    .filter((r) => r.place_id && Number(r.visits) < limit)
+    .map((r) => ({ place_id: Number(r.place_id), reason: "slop (hidden by import)" }));
+  if (slop.length) {
+    const skip = await supabase
+      .from("roblox_import_skips")
+      .upsert(slop, { onConflict: "place_id", ignoreDuplicates: true });
+    // Without the skip list they could be imported again, so keep them.
+    if (skip.error) throw new Error(`Couldn't save the skip list: ${skip.error.message}`);
+  }
+
+  let deleted = 0;
+  const ids = rows.map((r) => r.game_id);
+  for (let i = 0; i < ids.length; i += 100) {
+    const del = await supabase
+      .from("games")
+      .delete()
+      .in("id", ids.slice(i, i + 100))
+      .eq("source", "roblox_import")
+      .eq("is_published", false)
+      .select("id");
+    if (del.error) throw new Error(`Couldn't delete hidden games: ${del.error.message}`);
+    deleted += del.data?.length ?? 0;
+  }
+  return { deleted, skipped: slop.length };
 }

@@ -1,5 +1,5 @@
 import { cronClient } from "@/lib/cron-auth";
-import { hideLowQualityImports, maxVisits } from "@/lib/roblox-import";
+import { deleteHiddenImports, hideLowQualityImports, maxVisits } from "@/lib/roblox-import";
 import { syncRobloxStats } from "@/lib/roblox-sync";
 
 // Daily step 2 of 2 (an hour after the import in /api/cron/sync-roblox):
@@ -8,7 +8,9 @@ import { syncRobloxStats } from "@/lib/roblox-sync";
 // 2. Hides imported games that have grown past the visit limit, so the site
 //    keeps featuring small games, and imported games that fail the slop
 //    filter (lib/game-quality.ts). Games people added themselves are never
-//    hidden, and hidden games keep their reviews.
+//    hidden.
+// 3. Deletes hidden imported games, so only games on the site are kept.
+//    Slop ones go on a skip list so the import doesn't add them again.
 // Vercel calls this once a day (see "schedules" in vercel.json) and sends the CRON_SECRET.
 export const maxDuration = 60;
 
@@ -53,5 +55,17 @@ export async function GET(request: Request) {
     lowQuality = { hidden: 0, error: e instanceof Error ? e.message : String(e) };
   }
 
-  return Response.json({ hiddenOverLimit: hidden, hiddenLowQuality: lowQuality, ...sync });
+  let cleanup: unknown;
+  try {
+    cleanup = await deleteHiddenImports(supabase);
+  } catch (e) {
+    cleanup = { deleted: 0, error: e instanceof Error ? e.message : String(e) };
+  }
+
+  return Response.json({
+    hiddenOverLimit: hidden,
+    hiddenLowQuality: lowQuality,
+    deletedHidden: cleanup,
+    ...sync,
+  });
 }
