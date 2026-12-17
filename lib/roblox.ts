@@ -148,30 +148,31 @@ export async function fetchRobloxGames(
       const shots = await getJson<{
         data: {
           universeId: number;
-          thumbnails: { state: string; imageUrl: string | null }[];
+          thumbnails: { state: string; imageUrl: string | null }[] | null;
         }[];
       }>(
         `https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${list}&countPerUniverse=3&size=768x432&format=Png&defaults=false`,
         { retries: SYNC_RETRIES },
       ).catch(() => ({
-        data: [] as { universeId: number; thumbnails: { state: string; imageUrl: string | null }[] }[],
+        data: [] as { universeId: number; thumbnails: { state: string; imageUrl: string | null }[] | null }[],
       }));
 
-      const voteById = new Map(votes.data.map((v) => [v.id, v]));
+      const voteById = new Map((votes.data ?? []).map((v) => [v.id, v]));
       const iconById = new Map(
-        icons.data
+        (icons.data ?? [])
           .filter((i) => i.state === "Completed" && i.imageUrl)
           .map((i) => [i.targetId, i.imageUrl as string]),
       );
       const shotsById = new Map(
-        shots.data.map((s) => [
+        (shots.data ?? []).map((s) => [
           s.universeId,
-          s.thumbnails
+          // Roblox sends null instead of [] for some games.
+          (s.thumbnails ?? [])
             .filter((t) => t.state === "Completed" && t.imageUrl)
             .map((t) => t.imageUrl as string),
         ]),
       );
-      const gameById = new Map(games.data.map((g) => [g.id, g]));
+      const gameById = new Map((games.data ?? []).map((g) => [g.id, g]));
 
       for (const universeId of ids) {
         const placeId = placeByUniverse.get(universeId)!;
