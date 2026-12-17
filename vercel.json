@@ -4,6 +4,10 @@
     {
       "path": "/api/cron/sync-roblox",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/update-roblox-stats",
+      "schedule": "0 10 * * *"
     }
   ]
 }
