@@ -1,13 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [
-    {
+  "schedules": {
+    "import-roblox-games": {
+      "schedule": "0 9 * * *",
       "path": "/api/cron/sync-roblox",
-      "schedule": "0 9 * * *"
+      "requestMethod": "GET"
     },
-    {
+    "update-roblox-stats": {
+      "schedule": "0 10 * * *",
       "path": "/api/cron/update-roblox-stats",
-      "schedule": "0 10 * * *"
+      "requestMethod": "GET"
     }
-  ]
+  }
 }
