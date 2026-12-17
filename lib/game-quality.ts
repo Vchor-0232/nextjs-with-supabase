@@ -27,6 +27,7 @@ export const QUALITY = {
 const SPAM_WORDS = [
   "brainrot", "skibidi", "sigma", "rizz", "gyatt", "fanum", "mewing", "sahur",
   "tralalero", "free robux", "robux", "donate", "donation", "free admin", "ugc",
+  "huss",
 ];
 const SPAM_NAME = new RegExp(`\\b(${SPAM_WORDS.map((w) => w.replace(/ /g, "\\s*")).join("|")})\\b`, "i");
 
@@ -35,9 +36,9 @@ const TEMPLATE_NAME = /^untitled\b|'s place\b|^place\s*\d*$|\+\s*1\b.*\bevery\s+
 
 // Copies of Roblox mega-hits. The real ones have millions of visits, so a
 // small game with one of these names is a knock-off ("Steal a Pet",
-// "Grow a Farm", "Blox Fruits 2"...).
+// "Jump to Steal SCP Monsters", "Grow a Farm", "Blox Fruits 2"...).
 const HIT_COPY =
-  /\b(steal an? |grow an? |99 nights|dead rails|blox fruits?|adopt me|brookhaven|dress to impress|murder mystery 2|tower of hell|pet simulator|bee swarm|blade ball|royale high|da hood|build a boat|strongest battlegrounds|fisch\b)/i;
+  /\b(steal\b|jump to ste[ae]l|grow an? |99 nights|dead rails|blox fruits?|adopt me|brookhaven|dress to impress|murder mystery 2|tower of hell|pet simulator|bee swarm|blade ball|royale high|da hood|build a boat|strongest battlegrounds|fisch\b)/i;
 
 export type QualityInput = {
   name: string;

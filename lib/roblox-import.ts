@@ -1,21 +1,49 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { slopReasons, type SlopReason } from "@/lib/game-quality";
+import { readAllPages } from "@/lib/supabase/paging";
 import { placeIdFromUrl, searchSmallRobloxGames } from "@/lib/roblox";
+import { syncRobloxStats } from "@/lib/roblox-sync";
 
 // Gamesprout features small Roblox games: under 100K total visits by
 // default (set ROBLOX_MAX_VISITS in Vercel to change it). Roblox's charts
 // only list huge games, so we search Roblox with a few of these keywords
 // each run, picked at random so the mix keeps changing.
 const KEYWORDS = [
+  // Genres
   "puzzle", "obby", "escape room", "story", "parkour", "tycoon",
   "cafe", "farming", "fishing", "racing", "horror", "mystery",
   "detective", "space", "pet", "building", "art", "music",
   "rhythm", "platformer", "co-op", "survival", "cozy", "minigames",
+  "simulator", "roleplay", "adventure", "exploration", "open world",
+  "rpg", "fantasy", "dungeon", "roguelike", "tower defense", "strategy",
+  "card game", "board game", "trivia", "quiz", "word game", "drawing",
+  "sandbox", "hangout", "showcase", "relaxing", "atmospheric",
+  "psychological horror", "puzzle adventure", "point and click",
+  "sci-fi", "cyberpunk", "steampunk", "medieval", "pirate", "western",
+  "underwater", "zombie", "fighting", "sword", "magic", "wizard",
+  "shooter", "sniper", "stealth", "heist", "sports", "soccer",
+  "basketball", "golf", "skateboarding", "snowboarding", "driving",
+  "flight", "train", "boat", "camping", "gardening", "cooking",
+  "bakery", "restaurant", "shop", "hotel", "city builder", "colony",
+  "automation", "physics", "puzzle platformer", "maze", "hide and seek",
+  "tag", "party game", "obstacle course", "climbing", "ski",
+  // Words small creators use about their own games
+  "indie", "solo dev", "passion project", "handmade", "short story",
+  "narrative", "experimental", "retro", "pixel", "low poly",
 ];
-// Each run searches 8 keywords, 3 pages each (about 2x what it used to).
+// Each run searches up to 8 keywords, 3 pages each (Roblox's search rate
+// limit usually stops a run before that).
 const KEYWORDS_PER_RUN = 8;
 const PAGES_PER_KEYWORD = 3;
 const DEFAULT_PER_RUN = 40;
+// Imports stop once this many imported games are on the site (or waiting
+// to be published). Set IMPORT_TARGET in Vercel to change it.
+export const DEFAULT_IMPORT_TARGET = 300;
+
+export function importTarget() {
+  const n = Number(process.env.IMPORT_TARGET ?? DEFAULT_IMPORT_TARGET);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_IMPORT_TARGET;
+}
 export const DEFAULT_MAX_VISITS = 100_000;
 
 export function maxVisits() {
@@ -44,7 +72,10 @@ export async function importSmallRobloxGames(
     // How long to keep searching Roblox. The daily job leaves time for the
     // stats sync after it; Vercel stops a run at 60 seconds.
     searchMs = 30_000,
-  }: { searchMs?: number } = {},
+    // Stop at the import target (the scheduled job). Admins importing by
+    // hand can go past it.
+    useTarget = false,
+  }: { searchMs?: number; useTarget?: boolean } = {},
 ) {
   const perDay = Number(
     process.env.ROBLOX_IMPORT_PER_DAY ?? process.env.ROBLOX_IMPORT_PER_LIST ?? DEFAULT_PER_RUN,
@@ -77,6 +108,30 @@ export async function importSmallRobloxGames(
     };
   }
 
+  let room = perDay;
+  if (useTarget) {
+    const [published, pending] = await Promise.all([
+      supabase
+        .from("games")
+        .select("id", { count: "exact", head: true })
+        .eq("source", "roblox_import")
+        .eq("is_published", true),
+      pendingImportIds(supabase),
+    ]);
+    if (published.error) throw new Error(`Couldn't count games: ${published.error.message}`);
+    const count = (published.count ?? 0) + pending.length;
+    const target = importTarget();
+    room = Math.min(perDay, target - (count ?? 0));
+    if (room <= 0) {
+      return {
+        imported: 0,
+        newGameIds: [] as string[],
+        note: `Target reached: ${count} of ${target} imported games (IMPORT_TARGET)`,
+        errors: [],
+      };
+    }
+  }
+
   const [found, gamesRes, statsRes] = await Promise.all([
     // Leave time for the stats sync that runs after this.
     searchSmallRobloxGames({
@@ -85,8 +140,13 @@ export async function importSmallRobloxGames(
       pagesPerKeyword: PAGES_PER_KEYWORD,
       deadline: Date.now() + searchMs,
     }),
-    supabase.from("games").select("roblox_url"),
-    supabase.from("roblox_stats").select("place_id"),
+    // Every game and Roblox place already here, so nothing is added twice.
+    readAllPages((from, to) =>
+      supabase.from("games").select("roblox_url").order("id").range(from, to),
+    ),
+    readAllPages((from, to) =>
+      supabase.from("roblox_stats").select("place_id").order("game_id").range(from, to),
+    ),
   ]);
   if (gamesRes.error) throw new Error(gamesRes.error.message);
 
@@ -99,7 +159,7 @@ export async function importSmallRobloxGames(
     if (r.place_id) existing.add(Number(r.place_id));
   }
 
-  const toAdd = found.games.filter((g) => !existing.has(g.placeId)).slice(0, perDay);
+  const toAdd = found.games.filter((g) => !existing.has(g.placeId)).slice(0, room);
   const errors: { game: string; error: string }[] = [];
   const tagIds = new Map<string, number | null>();
   let imported = 0;
@@ -112,7 +172,9 @@ export async function importSmallRobloxGames(
         developer_id: owner.id,
         title: game.name.trim().slice(0, 60) || "Untitled game",
         roblox_url: `https://www.roblox.com/games/${game.placeId}`,
-        is_published: true,
+        // Hidden until publishPendingImports has its Roblox numbers and
+        // pictures, so it never shows up on the site empty.
+        is_published: false,
         source: "roblox_import",
       })
       .select("id")
@@ -241,4 +303,85 @@ async function findOrCreateTag(
   const id = data ? Number(data.id) : null;
   cache.set(slug, id);
   return id;
+}
+
+// --- Publishing imported games once they have their Roblox info -----------
+
+/**
+ * Imported games waiting to be published: hidden, and never synced (no
+ * Roblox numbers yet). Hidden games that were synced were hidden on
+ * purpose (too big, or slop) and are left alone.
+ */
+async function pendingImportIds(supabase: SupabaseClient) {
+  const res = await readAllPages((from, to) =>
+    supabase
+      .from("roblox_stats")
+      .select("game_id, games!inner(source, is_published)")
+      .is("visits", null)
+      .eq("games.source", "roblox_import")
+      .eq("games.is_published", false)
+      .order("game_id")
+      .range(from, to),
+  );
+  if (res.error) throw new Error(`Couldn't list waiting games: ${res.error.message}`);
+  return (res.data as { game_id: string }[]).map((r) => r.game_id);
+}
+
+/**
+ * Fills in Roblox info for imported games that are waiting, then publishes
+ * the ones that are still small and pass the slop filter. Games Roblox
+ * didn't answer for stay waiting and are tried again next run. Needs the
+ * secret-key client.
+ */
+export async function publishPendingImports(supabase: SupabaseClient) {
+  const ids = await pendingImportIds(supabase);
+  if (!ids.length) return { waiting: 0, published: 0, rejected: 0, stillWaiting: 0 };
+
+  await syncRobloxStats(supabase, ids);
+
+  const { data, error } = await supabase
+    .from("roblox_stats")
+    .select("game_id, name, description, visits, favorites, up_votes, down_votes, roblox_created_at")
+    .in("game_id", ids);
+  if (error) throw new Error(error.message);
+
+  const limit = maxVisits();
+  const ready: string[] = [];
+  let rejected = 0;
+  let stillWaiting = 0;
+  for (const r of (data ?? []) as Omit<StatsForQuality, "games">[]) {
+    if (r.visits === null || r.up_votes === null) {
+      stillWaiting++;
+      continue;
+    }
+    const tooBig = Number(r.visits) >= limit;
+    const [reason] = slopReasons(
+      {
+        name: r.name ?? "",
+        description: r.description,
+        visits: Number(r.visits),
+        favorites: r.favorites === null ? null : Number(r.favorites),
+        upVotes: Number(r.up_votes),
+        downVotes: r.down_votes === null ? null : Number(r.down_votes),
+        createdAt: r.roblox_created_at,
+      },
+      { checkAge: false },
+    );
+    // Rejected games keep their numbers, so they stop counting as waiting.
+    if (tooBig || reason) rejected++;
+    else ready.push(r.game_id);
+  }
+
+  let published = 0;
+  for (let i = 0; i < ready.length; i += 100) {
+    const res = await supabase
+      .from("games")
+      .update({ is_published: true })
+      .in("id", ready.slice(i, i + 100))
+      .eq("source", "roblox_import")
+      .select("id");
+    if (res.error) throw new Error(res.error.message);
+    published += res.data?.length ?? 0;
+  }
+  return { waiting: ids.length, published, rejected, stillWaiting };
 }
