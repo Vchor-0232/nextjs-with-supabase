@@ -5,7 +5,7 @@ import { importSmallRobloxGames } from "@/lib/roblox-import";
 // visits) that aren't on Gamesprout yet.
 //
 // Their visits, likes, icons and screenshots are filled in an hour later by
-// /api/cron/update-roblox-stats (see vercel.json). The search here uses up
+// /api/cron/update-roblox-stats (see "schedules" in vercel.json). The search here uses up
 // Roblox's request allowance, so updating stats straight after it got
 // "429 Too many requests" for every game.
 // Vercel calls this once a day and sends the CRON_SECRET, so nobody else

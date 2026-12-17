@@ -9,7 +9,7 @@ import { syncRobloxStats } from "@/lib/roblox-sync";
 //    keeps featuring small games, and imported games that fail the slop
 //    filter (lib/game-quality.ts). Games people added themselves are never
 //    hidden, and hidden games keep their reviews.
-// Vercel calls this once a day (see vercel.json) and sends the CRON_SECRET.
+// Vercel calls this once a day (see "schedules" in vercel.json) and sends the CRON_SECRET.
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
